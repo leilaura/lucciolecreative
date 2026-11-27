@@ -17,6 +17,8 @@ const flies = [
 <section class="hero band" aria-labelledby="hero-t" data-hero>
   <!-- Il paese al tramonto: si parte con le finestre spente e si accendono una alla volta -->
   <canvas class="town" aria-hidden="true" data-town data-windows={JSON.stringify(finestre)}></canvas>
+  <!-- Quando questo punto (all'altezza delle case) è sullo schermo, partono le finestre -->
+  <span class="town-mark" aria-hidden="true" data-town-mark></span>
   <div class="sky" aria-hidden="true">
     {flies.map(([x, y, s, d], i) => (
       <span class="fly" style={`--x:${x}%;--y:${y}%;--s:${s}px;--d:${d}s;--o:${-i * 1.7}s`}></span>
@@ -43,6 +45,8 @@ const flies = [
     // Ogni quanto parte una finestra, quanto dura la sua accensione e l'attesa iniziale (millisecondi)
     const STEP = 140, FADE = 1200, DELAY = 700; // 52 finestre: circa 9 secondi in tutto
     let start = 0;
+    // Se qualcosa va storto si torna alla foto con le luci accese
+    const fallback = () => { canvas.closest<HTMLElement>('.hero')!.style.backgroundImage = "url('/images/paese-acceso.webp')"; canvas.remove(); };
     Promise.all([load('/images/paese-spento.webp'), load('/images/paese-acceso.webp')]).then(([off, on]) => {
       const ctx = canvas.getContext('2d')!;
       const draw = (now: number) => {
@@ -58,18 +62,29 @@ const flies = [
         ctx.drawImage(off, 0, 0, data.w, data.h);
         let done = true;
         data.windows.forEach(([x, y, w, h], i) => {
-          const a = reduce ? 1 : Math.min(1, Math.max(0, (now - start - i * STEP) / FADE));
+          const a = reduce ? 1 : Math.min(1, Math.max(0, (now - start - i * STEP) / FADE)) || 0;
           if (a < 1) done = false;
           if (a > 0) { ctx.globalAlpha = a; ctx.drawImage(on, x, y, w, h, x, y, w, h); }
         });
         return done;
       };
+      // Finestre tutte spente finché le case non sono visibili (su telefono stanno sotto la piega)
+      start = Infinity;
+      draw(performance.now());
       canvas.classList.add('ready');
-      start = performance.now() + DELAY;
-      const loop = (t: number) => { if (!draw(t)) requestAnimationFrame(loop); };
-      requestAnimationFrame(loop);
-      addEventListener('resize', () => draw(performance.now()));
-    }).catch(() => {});
+      const loop = (t: number) => {
+        try { if (!draw(t)) requestAnimationFrame(loop); }
+        catch { fallback(); }
+      };
+      const go = () => { start = performance.now() + DELAY; requestAnimationFrame(loop); };
+      const mark = document.querySelector('[data-town-mark]');
+      if (reduce || !mark || !('IntersectionObserver' in window)) go();
+      else {
+        const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { io.disconnect(); go(); } });
+        io.observe(mark);
+      }
+      addEventListener('resize', () => { try { draw(performance.now()); } catch {} });
+    }).catch(fallback);
   }
 </script>
 
@@ -83,6 +98,7 @@ const flies = [
   :global(.js) .hero { background-image: url('/images/paese-spento.webp'); }
   .town { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; opacity: 0; }
   .town:global(.ready) { opacity: 1; }
+  .town-mark { position: absolute; left: 0; bottom: 18%; width: 1px; height: 1px; pointer-events: none; }
   .lead { color: #e4e9f6; text-shadow: 0 1px 14px rgba(15, 25, 60, .55); }
   .hero .btn-o { color: var(--crema); box-shadow: inset 0 0 0 1.5px var(--crema); }
   .hero .btn-o:hover { background: var(--crema); color: var(--ink); }
